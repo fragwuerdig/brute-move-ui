@@ -52,3 +52,7 @@ export default tseslint.config({
   },
 })
 ```
+
+## CI and security
+
+Every push and pull request runs lint, typecheck, build, a secret scan and, for pull requests, a dependency review. A nightly workflow scans `main` for vulnerable dependencies, secrets in history and Node end-of-life. `npm install` enables a TruffleHog pre-push hook. See [docs/security/ci-security.md](docs/security/ci-security.md).
