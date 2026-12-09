@@ -1,0 +1,4 @@
+# Paths TruffleHog skips (one regular expression per line). Only vendored,
+# minified third-party assets belong here.
+^public/stockfish\.wasm(\.js)?$
+^package-lock\.json$
