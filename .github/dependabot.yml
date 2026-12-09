@@ -1,7 +1,9 @@
 # Dependabot version updates. Security updates are separate: they open
 # immediately, one pull request per advisory, because "Dependabot security
 # updates" is enabled in the repository settings (docs/security/ci-security.md).
-# Nothing here auto-merges; a human merges after CI is green.
+# Nothing here auto-merges; a human merges after CI is green. Every
+# Dependabot pull request (version and security updates) is assigned to the
+# maintainer, which sends a GitHub notification.
 version: 2
 updates:
     - package-ecosystem: npm
@@ -10,6 +12,7 @@ updates:
           interval: weekly
           day: monday
       open-pull-requests-limit: 10
+      assignees: [fragwuerdig]
       groups:
           npm-minor-patch:
               applies-to: version-updates
@@ -22,6 +25,7 @@ updates:
       schedule:
           interval: weekly
           day: monday
+      assignees: [fragwuerdig]
       groups:
           github-actions:
               applies-to: version-updates
