@@ -17,6 +17,12 @@ updates:
           npm-minor-patch:
               applies-to: version-updates
               update-types: [minor, patch]
+          # Majors often come as linked migrations (vite + plugins, eslint +
+          # plugins, MUI packages), so they arrive as one weekly pull request
+          # instead of one per package. Split off what is too big by hand.
+          npm-major:
+              applies-to: version-updates
+              update-types: [major]
       commit-message:
           prefix: 'chore(deps)'
 
