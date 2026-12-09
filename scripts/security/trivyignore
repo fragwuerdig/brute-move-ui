@@ -1,0 +1,6 @@
+# Trivy ignore list. Passed explicitly with --ignorefile; a .trivyignore in the
+# checkout is never read. Every entry mirrors scripts/security/unfixable-advisories.txt
+# (exceptions-sync.test.mjs enforces this) and carries an expiry date.
+
+# decode-uri-component@0.2.2 via @goblinhunt/cosmes (see unfixable-advisories.txt)
+CVE-2026-118664 exp:2027-03-09
