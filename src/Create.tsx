@@ -182,7 +182,7 @@ function Create() {
     useEffect(() => {
         fetchBankBalance(connectedAddr || "", 'uluna', chain)
             .then((data) => {
-                const balance = parseFloat(data);
+                const balance = data;
                 if (isNaN(balance) || isNaN(minBetAmount) || isNaN(betAmount)) {
                     setDisabledButton(true);
                     setDisabledText('Invalid value');
@@ -212,7 +212,7 @@ function Create() {
     const handleCreate = () => {
         if (!connectedAddr) return;
         const betUluna = betAmount * 1000000;
-        const createMsg: Record<string, any> = {
+        const createMsg: { create_joinable_game: Record<string, unknown> } = {
             create_joinable_game: {
                 bet: betUluna.toString(),
                 with_color: color === 'Random' ? null : color,

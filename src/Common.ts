@@ -71,13 +71,15 @@ export function addressEllipsis(address: string): string {
   return `terra1...${parts[1].slice(-5)}`
 }
 
-export function fetchContractStateSmart(gameAddress: string, query: any, chain: ChainInfo<string>): Promise<any> {
+// LCD smart-query responses are untyped JSON; callers narrow the result.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function fetchContractStateSmart(gameAddress: string, query: unknown, chain: ChainInfo<string>): Promise<any> {
   if (!gameAddress) {
     return Promise.reject(new Error('Missing contract address'));
   }
 
-  let queryBase64 = btoa(JSON.stringify(query));
-  let url = `${getLcdUrl(chain)}/cosmwasm/wasm/v1/contract/${gameAddress}/smart/${queryBase64}`;
+  const queryBase64 = btoa(JSON.stringify(query));
+  const url = `${getLcdUrl(chain)}/cosmwasm/wasm/v1/contract/${gameAddress}/smart/${queryBase64}`;
   return fetch(url, {
     method: 'GET',
     headers: {
@@ -92,9 +94,9 @@ export function fetchContractStateSmart(gameAddress: string, query: any, chain: 
 
 }
 
-export function fetchBankBalance(address: string, denom: string, chain: ChainInfo<string>): Promise<any> {
+export function fetchBankBalance(address: string, denom: string, chain: ChainInfo<string>): Promise<number> {
 
-  let url = `${getLcdUrl(chain)}/cosmos/bank/v1beta1/spendable_balances/${address}/by_denom?denom=${denom}`;
+  const url = `${getLcdUrl(chain)}/cosmos/bank/v1beta1/spendable_balances/${address}/by_denom?denom=${denom}`;
   return fetch(url, {
     method: 'GET',
     headers: {

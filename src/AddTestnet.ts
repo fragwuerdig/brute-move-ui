@@ -1,5 +1,5 @@
 // utils/keplr.ts
-export const keplrChainInfos: Record<string, any> = {
+export const keplrChainInfos: Record<string, Record<string, unknown>> = {
   'rebel-2': {
     chainId: "rebel-2",
     chainName: "Terra Classic Testnet",
@@ -32,8 +32,13 @@ export const keplrChainInfos: Record<string, any> = {
 
 const UNSUPPORTED = ['rebel-2'];
 
+type KeplrWithSuggest = {
+  experimentalSuggestChain: (chainInfo: Record<string, unknown>) => Promise<void>;
+  enable: (chainId: string) => Promise<void>;
+};
+
 export async function ensureChainAddedKeplr(chain: string) {
-  if (!UNSUPPORTED.some((val, _i, _arr) => val === chain)) {
+  if (!UNSUPPORTED.some((val) => val === chain)) {
     return;
   }
   
@@ -43,8 +48,9 @@ export async function ensureChainAddedKeplr(chain: string) {
   }
   
   try{
-    await (window.keplr as any).experimentalSuggestChain(keplrChainInfos[chain]);
-    await (window.keplr as any).enable(chain);
+    const keplr = window.keplr as unknown as KeplrWithSuggest;
+    await keplr.experimentalSuggestChain(keplrChainInfos[chain]);
+    await keplr.enable(chain);
   } catch{
     alert(`It was not possible to add and enable ${chain}`);
     console.error("Keplr nicht gefunden");
