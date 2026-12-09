@@ -17,8 +17,10 @@ permissions:
     contents: read
 
 concurrency:
-    group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-    # Pushes are never cancelled: every pushed commit must get its secret scan.
+    # Pull requests share a group per PR so a new push cancels the stale run.
+    # Pushes get a unique group (run_id): a queued push run is never replaced
+    # by a newer one, so every pushed commit gets its secret scan.
+    group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -74,7 +76,10 @@ jobs:
                           && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
                           since="$BEFORE"
                       else
-                          since="$(git merge-base origin/main "$head")"
+                          # New branch, force push or unreachable BEFORE: the
+                          # pushed range is unknown, so scan the full history.
+                          echo "Push range unknown; scanning full history."
+                          exec scripts/security/scan-secrets.sh --all
                       fi
                   fi
                   echo "Scanning $since..$head"

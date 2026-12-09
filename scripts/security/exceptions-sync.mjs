@@ -5,7 +5,7 @@
 // all three and reports any drift. Run through exceptions-sync.test.mjs.
 import { readFileSync } from 'node:fs';
 
-/** `GHSA|CVE or -|package|reason|review-by` lines → [{ghsa, cve}] */
+/** `GHSA|CVE or -|package|reason|review-by` lines → [{ghsa, cve, reviewBy}] */
 export function parseAdvisories(text) {
     const entries = [];
     for (const raw of text.split('\n')) {
@@ -18,25 +18,39 @@ export function parseAdvisories(text) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(parts[4])) {
             throw new Error(`advisory entry without a review-by date: ${line}`);
         }
-        entries.push({ ghsa: parts[0], cve: parts[1] === '-' ? null : parts[1] });
+        entries.push({
+            ghsa: parts[0],
+            cve: parts[1] === '-' ? null : parts[1],
+            reviewBy: parts[4],
+        });
     }
     return entries;
 }
 
-/** The `allow-ghsas:` block list of the dependency-review config. */
+const unquote = (value) => value.replace(/^(['"])(.*)\1$/, '$2');
+
+/**
+ * The `allow-ghsas:` block list of the dependency-review config. Only the
+ * block style (or an empty `[]`) is supported; any other inline value throws,
+ * so a flow-style list can never parse as empty and pass the sync check.
+ */
 export function parseAllowGhsas(yaml) {
     const ids = [];
     let inList = false;
     for (const raw of yaml.split('\n')) {
         const line = raw.replace(/#.*$/, '').trimEnd();
-        if (/^allow-ghsas:\s*$/.test(line)) {
-            inList = true;
-            continue;
+        const key = /^allow-ghsas:\s*(.*)$/.exec(line);
+        if (key) {
+            if (key[1] === '') {
+                inList = true;
+                continue;
+            }
+            if (/^\[\s*\]$/.test(key[1])) return [];
+            throw new Error(`allow-ghsas must be a block list or []: ${line}`);
         }
-        if (/^allow-ghsas:\s*\[\s*\]\s*$/.test(line)) return [];
         if (!inList) continue;
         const item = /^\s+-\s+(\S+)\s*$/.exec(line);
-        if (item) ids.push(item[1]);
+        if (item) ids.push(unquote(item[1]));
         else if (line.trim() !== '') inList = false;
     }
     return ids;
@@ -51,16 +65,34 @@ export function parseTrivyIgnore(text) {
         .map((line) => line.split(/\s+/)[0]);
 }
 
+/** Trivy ignore-file `exp:YYYY-MM-DD` values by ID (IDs without one are omitted). */
+export function parseTrivyExpiries(text) {
+    const expiries = new Map();
+    for (const raw of text.split('\n')) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        const [id, ...rest] = line.split(/\s+/);
+        const exp = rest.map((token) => /^exp:(\S+)$/.exec(token)).find(Boolean);
+        if (exp) expiries.set(id, exp[1]);
+    }
+    return expiries;
+}
+
 /** Returns human-readable drift messages; empty when all three agree. */
-export function findDrift({ advisories, allowGhsas, trivyIds }) {
+export function findDrift({ advisories, allowGhsas, trivyIds, trivyExpiries = new Map() }) {
     const problems = [];
     const recorded = new Set(advisories.map((entry) => entry.ghsa));
     for (const entry of advisories) {
         if (!allowGhsas.includes(entry.ghsa)) {
             problems.push(`${entry.ghsa} is recorded but missing from allow-ghsas`);
         }
-        if (!trivyIds.includes(entry.ghsa) && !(entry.cve && trivyIds.includes(entry.cve))) {
+        const trivyId = [entry.ghsa, entry.cve].find((id) => id && trivyIds.includes(id));
+        if (!trivyId) {
             problems.push(`${entry.ghsa} is recorded but missing from trivyignore`);
+        } else if (trivyExpiries.get(trivyId) !== entry.reviewBy) {
+            problems.push(
+                `${trivyId} in trivyignore must have exp:${entry.reviewBy} (the record's review-by date)`
+            );
         }
     }
     for (const id of allowGhsas) {
@@ -75,9 +107,11 @@ export function findDrift({ advisories, allowGhsas, trivyIds }) {
 
 export function checkRepo(root) {
     const read = (path) => readFileSync(new URL(path, root), 'utf8');
+    const trivyignore = read('scripts/security/trivyignore');
     return findDrift({
         advisories: parseAdvisories(read('scripts/security/unfixable-advisories.txt')),
         allowGhsas: parseAllowGhsas(read('.github/dependency-review-config.yml')),
-        trivyIds: parseTrivyIgnore(read('scripts/security/trivyignore')),
+        trivyIds: parseTrivyIgnore(trivyignore),
+        trivyExpiries: parseTrivyExpiries(trivyignore),
     });
 }

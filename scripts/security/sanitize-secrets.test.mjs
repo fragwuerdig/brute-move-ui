@@ -1,6 +1,11 @@
 // Ported from swap-frontend (vitest) to node:test. Run: npm run test:security
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
     applyAllowlist,
     parseAllowlist,
@@ -109,5 +114,48 @@ describe('sanitize-secrets', () => {
 
     it('rejects an allowlist entry without all three parts', () => {
         assert.throws(() => parseAllowlist('AWS|config/keys.ts'), /bad allowlist entry/);
+    });
+});
+
+describe('sanitize-secrets CLI exit codes', () => {
+    const script = fileURLToPath(new URL('./sanitize-secrets.mjs', import.meta.url));
+    const run = (files, ...args) => {
+        const dir = mkdtempSync(join(tmpdir(), 'sanitize-'));
+        try {
+            for (const [name, content] of Object.entries(files)) {
+                writeFileSync(join(dir, name), content);
+            }
+            return spawnSync(process.execPath, [script, ...args.map((a) => a.replace('$DIR', dir))], {
+                encoding: 'utf8',
+            });
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+
+    it('--summary exits 0 with no findings', () => {
+        const result = run({ 'f.json': '[]' }, '--summary', '$DIR/f.json');
+        assert.equal(result.status, 0);
+    });
+
+    it('--summary exits 1 with a finding and never prints the secret', () => {
+        const sanitized = run({ 'raw.jsonl': `${line()}\n` }, '$DIR/raw.jsonl');
+        assert.equal(sanitized.status, 0);
+        assert.ok(!sanitized.stdout.includes(SECRET));
+
+        const result = run({ 'f.json': sanitized.stdout }, '--summary', '$DIR/f.json');
+        assert.equal(result.status, 1);
+        assert.match(result.stdout, /Found 1 possible secret/);
+        assert.ok(!`${result.stdout}${result.stderr}`.includes(SECRET));
+    });
+
+    it('exits non-zero on truncated TruffleHog output', () => {
+        const result = run({ 'raw.jsonl': line().slice(0, 40) }, '$DIR/raw.jsonl');
+        assert.notEqual(result.status, 0);
+        assert.ok(!`${result.stdout}${result.stderr}`.includes(SECRET));
+    });
+
+    it('exits 2 on bad usage', () => {
+        assert.equal(run({}, '$DIR/missing.jsonl', '--bogus').status, 2);
     });
 });

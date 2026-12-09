@@ -1,6 +1,6 @@
 #!/bin/sh
 # Blocks a push whose new commits contain a secret (TruffleHog, same rules as
-# CI). Installed by `pnpm install` through the `prepare` script.
+# CI). Installed by `npm install` through the `prepare` script.
 #
 # Without trufflehog installed the push goes through with a warning: CI scans
 # every pushed commit as well, so this hook is the early, local net, not the

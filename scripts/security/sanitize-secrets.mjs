@@ -41,10 +41,9 @@ export function sanitizeJsonLines(text) {
         try {
             parsed = JSON.parse(trimmed);
         } catch {
-            if (trimmed.includes('"DetectorName"')) {
-                throw new Error('unparseable TruffleHog finding line');
-            }
-            continue;
+            // TruffleHog's stdout is JSON lines only, so a broken object means
+            // truncated output: fail rather than under-report findings.
+            throw new Error('unparseable TruffleHog output line');
         }
         if (!('DetectorName' in parsed)) continue;
         const finding = sanitizeFinding(parsed);
