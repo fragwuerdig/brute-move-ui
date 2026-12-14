@@ -14,7 +14,7 @@ interface Fixtures {
   scenario: Scenario
   /** Requests that no fake handled. The test fails when any are left at the end. */
   unexpectedRequests: string[]
-  /** Uncaught exceptions of the page. */
+  /** Uncaught exceptions of the page. The test fails when any are left at the end. */
   uncaughtErrors: string[]
   /** Messages the page logged with console.error. */
   consoleErrors: string[]
@@ -29,7 +29,11 @@ export const test = base.extend<Fixtures>({
     expect(requests, 'requests to hosts or endpoints that no fake handles').toEqual([])
   },
 
-  uncaughtErrors: async ({}, use) => use([]),
+  uncaughtErrors: async ({}, use) => {
+    const errors: string[] = []
+    await use(errors)
+    expect(errors, 'uncaught exceptions in the page').toEqual([])
+  },
   consoleErrors: async ({}, use) => use([]),
 
   page: async ({ page, baseURL, scenario, unexpectedRequests, uncaughtErrors, consoleErrors }, use) => {
@@ -37,7 +41,7 @@ export const test = base.extend<Fixtures>({
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text())
     })
-    await installKeplr(page, scenario.account)
+    await installKeplr(page, scenario)
     await fakeNetwork(page, new URL(baseURL!).origin, scenario, unexpectedRequests)
     await use(page)
   },

@@ -1,13 +1,12 @@
 import { connectWallet, expect, test } from '../fixtures/app.ts'
 import { GAME, ME, OPPONENT } from '../fixtures/scenario.ts'
 
-test('home page shows its navigation', async ({ page, uncaughtErrors, consoleErrors }) => {
+test('home page shows its navigation', async ({ page, consoleErrors }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Play Chess On-Chain' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Game mode' })).toBeVisible()
   await page.getByRole('button', { name: 'Play Daily' }).click()
   await expect(page).toHaveURL('/play')
-  expect(uncaughtErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
 
@@ -18,7 +17,7 @@ const routes: [path: string, landmark: string][] = [
   [`/game/${GAME}`, '[data-square="e2"] [data-piece="wP"]'],
   ['/join/e2e-1', 'text=Accept this chess challenge'],
   ['/leaderboard', 'text=950'],
-  ['/play', 'text=Find an open game and jump right in'],
+  ['/play', 'button:has-text("24 hours")'],
   ['/games', 'text=Track ongoing and past games'],
   ['/profile', 'text=Connect your wallet to manage your profile.'],
   [`/profile/${OPPONENT}`, 'text=This player has not set up a profile yet.'],
@@ -26,7 +25,7 @@ const routes: [path: string, landmark: string][] = [
 ]
 
 for (const [path, landmark] of routes) {
-  test(`${path} loads directly`, async ({ page, scenario, uncaughtErrors }) => {
+  test(`${path} loads directly`, async ({ page, scenario }) => {
     scenario.addGame()
     scenario.leaderboard.push([OPPONENT, 950])
     scenario.joinableGames.push({
@@ -40,7 +39,6 @@ for (const [path, landmark] of routes) {
     })
     await page.goto(path)
     await expect(page.locator(landmark)).toBeVisible()
-    expect(uncaughtErrors).toEqual([])
   })
 }
 
@@ -58,6 +56,31 @@ test('a move travels from the click to the confirmed position', async ({ page, s
   // The move counter follows the history read back from the chain.
   await expect(page.locator('.board-history-indicator')).toHaveText('1 / 1')
   await expect(page.locator('[data-square="e4"] [data-piece="wP"]')).toBeVisible()
+})
+
+test('a move that the chain rejects returns to its square', async ({ page, scenario }) => {
+  const game = scenario.addGame()
+  await page.goto(`/game/${GAME}`)
+  await connectWallet(page)
+
+  const alert = page.waitForEvent('dialog')
+  await page.locator('[data-square="e2"]').click()
+  // The chain moves on right before the player does, ahead of the next poll.
+  game.info.turn = 'black'
+  await page.locator('[data-square="e4"]').click()
+  const dialog = await alert
+  expect(dialog.message()).toContain('Not your turn')
+  await dialog.accept()
+
+  await expect(page.locator('[data-square="e2"] [data-piece="wP"]')).toBeVisible()
+  expect(scenario.executions).toEqual([])
+})
+
+test('the wallet uses the account of the scenario', async ({ page, scenario }) => {
+  scenario.account = OPPONENT
+  await page.goto('/')
+  await connectWallet(page)
+  await expect(page.locator('.header-wallet__address')).toHaveText('terra1...00opp')
 })
 
 test('chat connects to the fake server', async ({ page, scenario }) => {

@@ -53,6 +53,7 @@ export interface Execution {
  * sees the change on its next request, as with a real chain.
  */
 export class Scenario {
+  /** The account that the fake Keplr offers. */
   account = ME
   games = new Map<string, ChainGame>()
   joinableGames: JoinableGame[] = []
@@ -62,7 +63,7 @@ export class Scenario {
   /** Balances in uluna. Unlisted addresses hold nothing. */
   balances = new Map<string, number>([[ME, 1_000_000_000]])
   chatHistory: ChatMessage[] = []
-  /** Every contract call the app broadcast, in order. */
+  /** Every contract call the chain accepted, in order. */
   executions: Execution[] = []
 
   /** Adds a running daily game in the position after `moves`. */
@@ -100,6 +101,7 @@ export class Scenario {
     if (!game) throw new Error(`No game at ${address}`)
     const chess = new Chess(game.info.board)
     chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })
+    if (chess.isGameOver()) throw new Error('The fake chain does not support finished games')
     game.moves.push(uci)
     game.info.board = chess.fen()
     game.info.turn = chess.turn() === 'w' ? 'white' : 'black'
@@ -107,10 +109,21 @@ export class Scenario {
     game.info.last_move_time = Math.floor(Date.now() / 1000)
   }
 
-  /** Records a broadcast contract call and applies its effect. */
+  /**
+   * Applies a broadcast contract call and records it. Throws when the contract
+   * would reject the call, and for every call this fake does not model yet, so
+   * that a test never mistakes an ignored call for a successful one.
+   */
   execute(execution: Execution) {
+    const { sender, contract, msg } = execution
+    const move = msg.move as { uci: string; offer_draw: boolean } | undefined
+    if (!move) throw new Error(`The fake chain does not support ${JSON.stringify(msg)}`)
+    if (move.offer_draw) throw new Error('The fake chain does not support draw offers')
+
+    const info = this.games.get(contract)?.info
+    if (!info) throw new Error(`No game at ${contract}`)
+    if (info.players[info.turn === 'white' ? 0 : 1] !== sender) throw new Error('Not your turn')
+    this.applyMove(contract, move.uci)
     this.executions.push(execution)
-    const move = execution.msg.move as { uci: string } | undefined
-    if (move) this.applyMove(execution.contract, move.uci)
   }
 }

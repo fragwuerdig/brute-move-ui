@@ -26,14 +26,18 @@ export function answerRpc(scenario: Scenario, request: RpcRequest): unknown {
 function answer(scenario: Scenario, { method, params }: RpcRequest) {
   if (method === 'broadcast_tx_sync') {
     const body = TxBody.fromBinary(TxRaw.fromBinary(Buffer.from(params.tx, 'base64')).bodyBytes)
-    for (const message of body.messages) {
-      const { sender, contract, msg, funds } = MsgExecuteContract.fromBinary(message.value)
-      scenario.execute({
-        sender,
-        contract,
-        msg: JSON.parse(Buffer.from(msg).toString()),
-        funds: funds.map(({ denom, amount }) => ({ denom, amount })),
-      })
+    try {
+      for (const message of body.messages) {
+        const { sender, contract, msg, funds } = MsgExecuteContract.fromBinary(message.value)
+        scenario.execute({
+          sender,
+          contract,
+          msg: JSON.parse(Buffer.from(msg).toString()),
+          funds: funds.map(({ denom, amount }) => ({ denom, amount })),
+        })
+      }
+    } catch (error) {
+      return { code: 5, log: String(error), hash: TX_HASH }
     }
     return { code: 0, log: '', hash: TX_HASH }
   }
