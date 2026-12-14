@@ -1,6 +1,6 @@
 name: CI
 
-# Build and lint every push and pull request, gate pull requests on High or
+# Build, lint and browser-test every push and pull request, gate pull requests on High or
 # Critical advisories they introduce, and scan pushed commits for secrets.
 # See docs/security/ci-security.md.
 #
@@ -47,6 +47,34 @@ jobs:
               run: npm run build
             - name: Test security scripts and exception lists
               run: npm run test:security
+
+    e2e:
+        name: e2e
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+            - name: Install
+              run: npm ci
+            - name: Install the Chromium build that matches the locked Playwright version
+              run: npx playwright install --with-deps --only-shell chromium
+            - name: Browser tests
+              run: npm run test:e2e
+            # World-readable like all output here. Traces hold only fake data.
+            - name: Upload traces of failed tests
+              if: failure()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: e2e-traces
+                  path: test-results/
+                  retention-days: 3
+                  if-no-files-found: ignore
 
     secrets:
         name: secrets

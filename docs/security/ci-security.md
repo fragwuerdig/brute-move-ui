@@ -7,6 +7,7 @@ This document covers what runs on every push and pull request, what runs every n
 - No finding is ever posted as an issue.
 - Secret scans print only the detector, file, line and commit, never the secret value (`scripts/security/scan-secrets.sh` keeps raw TruffleHog output in a temp file and prints only the output of `sanitize-secrets.mjs`).
 - Dependency advisories may appear in logs and check output, since anyone can derive them from the public lockfile.
+- Traces of failed browser tests are public for 3 days. They contain only fake data, so never point the tests at real accounts or servers.
 - Full details live in the private **Dependabot alerts** and **Secret scanning alerts** under the repository's Security tab.
 
 ## What runs when
@@ -14,6 +15,7 @@ This document covers what runs on every push and pull request, what runs every n
 | When | Workflow / job | Blocks on |
 |---|---|---|
 | Every PR and every push to `main` | `ci.yml` / `build` | `npm ci`, lint, typecheck and build, and the security-script tests (`npm run test:security`, including the exception-list sync check) |
+| Every PR and every push to `main` | `ci.yml` / `e2e` | The browser tests in `e2e/` (`npm run test:e2e`). All outside systems are faked, and any other request fails the test |
 | Every PR and every push to `main` | `ci.yml` / `secrets` | Any secret in the pushed commits (TruffleHog, sanitized output) |
 | Every PR | `ci.yml` / `dependency-review` | A High or Critical advisory on a dependency the PR adds or changes (runtime and development scopes), unless the advisory is a reviewed exception |
 | Nightly on `main` (and manual dispatch) | `security-nightly.yml` / `deps` | Fixable High or Critical advisories (Trivy, devDependencies included). A first, non-blocking step lists all of them, including unfixable ones and reviewed exceptions |
@@ -81,7 +83,7 @@ Apply **after the CI PR has merged and the workflows have run on `main`**, becau
 
 1. **Settings → Rules → Rulesets → New branch ruleset** targeting `main` (or a classic branch protection rule):
    - Require a pull request before merging, with **0 required approvals** so the single maintainer can merge their own PRs.
-   - Require status checks to pass: `build`, `secrets`, `dependency-review`.
+   - Require status checks to pass: `build`, `e2e`, `secrets`, `dependency-review`.
    - Block force pushes, and restrict deletions.
    - Leave the bypass list **empty**, so the rule also applies to administrators. For a classic rule, enable "Do not allow bypassing the above settings".
 2. Run "Security nightly" once from the Actions tab (`workflow_dispatch`) to confirm a green baseline.
@@ -95,6 +97,8 @@ Trivy and TruffleHog are installed from pinned releases, and their sha256 is che
 3. Open a PR.
 
 All third-party GitHub Actions are pinned by full commit SHA, with the version in a comment. Dependabot's `github-actions` updates keep them current.
+
+The `e2e` job downloads the Chromium build that belongs to the locked `@playwright/test` version. It comes from Playwright's servers and has no checksum in this repository. The job holds no secrets and only a read-only token.
 
 ## Files
 

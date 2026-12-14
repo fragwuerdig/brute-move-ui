@@ -53,6 +53,17 @@ export default tseslint.config({
 })
 ```
 
+## Browser tests
+
+The tests in `e2e/` run the built app in Chromium. Keplr, the chain and the chat server are faked in `e2e/fixtures/`, and any other outside request fails the test.
+
+```bash
+npx playwright install chromium   # once, and after Playwright updates
+npm run test:e2e
+```
+
+To run a single file after a build, use `npx playwright test --config e2e/playwright.config.ts smoke`.
+
 ## CI and security
 
-Every push and pull request runs lint, typecheck, build, a secret scan and, for pull requests, a dependency review. A nightly workflow scans `main` for vulnerable dependencies, secrets in history and Node end-of-life. `npm install` enables a TruffleHog pre-push hook. See [docs/security/ci-security.md](docs/security/ci-security.md).
+Every push and pull request runs lint, typecheck, build, browser tests, a secret scan and, for pull requests, a dependency review. A nightly workflow scans `main` for vulnerable dependencies, secrets in history and Node end-of-life. `npm install` enables a TruffleHog pre-push hook. See [docs/security/ci-security.md](docs/security/ci-security.md).
