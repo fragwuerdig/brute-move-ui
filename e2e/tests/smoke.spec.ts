@@ -1,4 +1,4 @@
-import { connectWallet, expect, test } from '../fixtures/app.ts'
+import { advanceTime, connectWallet, expect, installClock, test } from '../fixtures/app.ts'
 import { GAME, ME, OPPONENT } from '../fixtures/scenario.ts'
 
 test('home page shows its navigation', async ({ page, consoleErrors }) => {
@@ -60,6 +60,7 @@ test('a move travels from the click to the confirmed position', async ({ page, s
 
 test('a move that the chain rejects returns to its square', async ({ page, scenario }) => {
   const game = scenario.addGame()
+  await installClock(page, scenario)
   await page.goto(`/game/${GAME}`)
   await connectWallet(page)
 
@@ -72,6 +73,11 @@ test('a move that the chain rejects returns to its square', async ({ page, scena
   expect(dialog.message()).toContain('Not your turn')
   await dialog.accept()
 
+  // The alert blocks the page before React draws the optimistic move, so the
+  // old position shows for a moment either way. Let a poll render again first.
+  game.info.turn = 'white'
+  await advanceTime(page, scenario, 6)
+  await expect(page.locator('[data-square="e4"] [data-piece="wP"]')).toHaveCount(0)
   await expect(page.locator('[data-square="e2"] [data-piece="wP"]')).toBeVisible()
   expect(scenario.executions).toEqual([])
 })
