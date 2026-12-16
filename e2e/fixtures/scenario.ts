@@ -89,7 +89,8 @@ export class Scenario {
   /** The account that the fake Keplr offers. */
   account = ME
   games = new Map<string, ChainGame>()
-  joinableGames: JoinableGame[] = []
+  /** Open offers. `mode` says which factory holds one; the default is daily. */
+  joinableGames: (JoinableGame & { mode?: 'daily' | 'live' })[] = []
   /** Joinable game ids that an opponent accepted, with their game address. */
   startedGames = new Map<string, string>()
   gameRecords: ChainGameRecord[] = []
@@ -239,6 +240,7 @@ export class Scenario {
       if (this.paid(execution) !== Number(bet) + fee) throw new Error('Funds must equal bet plus fee')
       const id = `e2e-${this.nextId++}`
       this.joinableGames.push({
+        mode: execution.contract === FACTORY.live ? 'live' : 'daily',
         id,
         opponent: execution.sender,
         opponent_color: with_color,

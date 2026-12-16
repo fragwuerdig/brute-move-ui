@@ -1,18 +1,32 @@
 import { getFactoryAddr, getGameDbAddr, getLeaderboardAddr, getNameServiceAddr } from '../../src/Common.ts'
-import type { Scenario } from './scenario.ts'
+import { FACTORY, type Scenario } from './scenario.ts'
 
 type Query = Record<string, unknown>
 type Answers = Record<string, (s: Scenario, args: never, contract: string) => unknown>
+
+/** The offers of the factory that answers, without the fake's own `mode` field. */
+const offers = (s: Scenario, contract: string) =>
+  s.joinableGames
+    .filter((g) => (g.mode ?? 'daily') === (contract === FACTORY.live ? 'live' : 'daily'))
+    .map((game) => {
+      const answer = { ...game }
+      delete answer.mode
+      return answer
+    })
 
 const factory: Answers = {
   fee: (_s, { bet }: { bet: string }) => String(Math.floor(Number(bet) / 10)),
   minimum_bet: () => 1,
   // Guess: once accepted, the offer answers with the address of its game.
-  joinable_game: (s, { id }: { id: string }) =>
-    s.joinableGames.find((g) => g.id === id) ?? (s.startedGames.has(id) ? { id, contract: s.startedGames.get(id) } : null),
-  joinable_games: (s) => s.joinableGames,
-  challenges_for: (s, { recipient }: { recipient: string }) => s.joinableGames.filter((g) => g.recipient === recipient),
-  challenges_by: (s, { creator }: { creator: string }) => s.joinableGames.filter((g) => g.recipient && g.opponent === creator),
+  joinable_game: (s, { id }: { id: string }, contract) =>
+    offers(s, contract).find((g) => g.id === id) ?? (s.startedGames.has(id) ? { id, contract: s.startedGames.get(id) } : null),
+  // Guess: `period` keeps the offers created within that many seconds.
+  joinable_games: (s, { period }: { period?: number }, contract) =>
+    offers(s, contract).filter((g) => period === undefined || g.create_time >= s.now() - period),
+  challenges_for: (s, { recipient }: { recipient: string }, contract) =>
+    offers(s, contract).filter((g) => g.recipient === recipient),
+  challenges_by: (s, { creator }: { creator: string }, contract) =>
+    offers(s, contract).filter((g) => g.recipient && g.opponent === creator),
 }
 
 const gameDb: Answers = {
@@ -40,7 +54,6 @@ const game: Answers = {
   history: (s, _args, contract) => s.games.get(contract)?.moves,
 }
 
-// Both modes share one scenario state, so a test covers one mode at a time.
 const chain = { chainId: 'rebel-2' } as Parameters<typeof getFactoryAddr>[0]
 const contracts = new Map<string | null, Answers>([
   [getFactoryAddr(chain, 'daily'), factory],

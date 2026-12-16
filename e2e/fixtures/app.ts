@@ -153,7 +153,8 @@ function json(route: Route, body: unknown, status = 200) {
 
 /** Connects the fake Keplr wallet through the app's own dialog. */
 export async function connectWallet(page: Page) {
-  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  // Lists such as /play have their own Connect buttons, so take the header's.
+  await page.locator('header').getByRole('button', { name: 'Connect', exact: true }).click()
   await page.getByRole('button', { name: 'Keplr Extension' }).click()
   await expect(page.getByText('Transaction successful')).toBeVisible()
 }
