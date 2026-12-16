@@ -32,7 +32,8 @@ export function serveChatSocket(scenario: Scenario, socket: WebSocketRoute) {
   sockets.get(scenario)!.add(socket)
   socket.onClose(() => sockets.get(scenario)!.delete(socket))
   socket.onMessage((data) => {
-    const { msg_id } = JSON.parse(String(data))
+    const { msg_id, to, body } = JSON.parse(String(data))
+    scenario.chatSent.push({ to, body })
     socket.send(JSON.stringify({ type: 'ack', msg_id }))
   })
   socket.send(JSON.stringify({ type: 'ready', user_id: scenario.account }))

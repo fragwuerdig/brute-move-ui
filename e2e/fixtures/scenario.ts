@@ -98,6 +98,8 @@ export class Scenario {
   /** Balances in uluna. Unlisted addresses hold nothing. Game contracts hold the stakes. */
   balances = new Map<string, number>([[ME, 1_000_000_000]])
   chatHistory: ChatMessage[] = []
+  /** Direct messages the page sent over the chat socket, in order. */
+  chatSent: { to: string; body: string }[] = []
   /** Every contract call the chain accepted, in order. */
   executions: Execution[] = []
   /** Requests that answer with an error until the test removes them. */
