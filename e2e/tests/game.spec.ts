@@ -49,6 +49,7 @@ test.describe('moving', () => {
 
   test('an illegal target clears the selection and broadcasts nothing', async ({ page, scenario }) => {
     scenario.addGame()
+    await installClock(page, scenario)
     await page.goto(`/game/${GAME}`)
     await connectWallet(page)
 
@@ -56,7 +57,8 @@ test.describe('moving', () => {
     expect(await squareStyle(page, 'e2')).not.toContain(HIGHLIGHT.selected)
     expect(await squareStyle(page, 'e4')).not.toContain(HIGHLIGHT.legalTarget)
     await expect(piece(page, 'e2', 'wP')).toBeVisible()
-    expect(scenario.executions).toEqual([])
+    await advanceTime(page, scenario, 6)
+    expect(scenario.attempts).toEqual([])
   })
 
   test('a pawn on the last rank asks for the piece and promotes to it', async ({ page, scenario }) => {
@@ -86,6 +88,7 @@ test.describe('moving', () => {
 
   test('the player cannot move while viewing an earlier position', async ({ page, scenario }) => {
     scenario.addGame(GAME, { moves: ['e2e4', 'e7e5'] })
+    await installClock(page, scenario)
     await page.goto(`/game/${GAME}`)
     await connectWallet(page)
     await expect(historyIndicator(page)).toHaveText('2 / 2')
@@ -94,7 +97,9 @@ test.describe('moving', () => {
     await expect(historyIndicator(page)).toHaveText('1 / 2')
     await square(page, 'd2').click()
     expect(await squareStyle(page, 'd2')).not.toContain(HIGHLIGHT.selected)
-    expect(scenario.executions).toEqual([])
+    await square(page, 'd4').click()
+    await advanceTime(page, scenario, 6)
+    expect(scenario.attempts).toEqual([])
   })
 
   test('a new position from polling clears the selection', async ({ page, scenario }) => {
@@ -224,12 +229,16 @@ test.describe('ending a game', () => {
   test('declining a draw offer hides it without a broadcast', async ({ page, scenario }) => {
     const game = scenario.addGame(GAME, { moves: ['e2e4', 'e7e5'] })
     game.info.open_draw_offer = OPPONENT
+    await installClock(page, scenario)
     await page.goto(`/game/${GAME}`)
     await connectWallet(page)
 
     await page.getByRole('button', { name: 'Decline' }).click()
     await expect(page.getByText('Your opponent has offered a draw.')).toBeHidden()
-    expect(scenario.executions).toEqual([])
+    await advanceTime(page, scenario, 6)
+    // The dismissed offer stays dismissed after the next poll.
+    await expect(page.getByText('Your opponent has offered a draw.')).toBeHidden()
+    expect(scenario.attempts).toEqual([])
   })
 
   test('a move can carry a draw offer', async ({ page, scenario }) => {

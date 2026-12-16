@@ -3,12 +3,13 @@ import {
   CosmosAuthV1beta1QueryAccountResponse as QueryAccountResponse,
   CosmosTxV1beta1GetTxRequest as GetTxRequest,
   CosmosTxV1beta1GetTxResponse as GetTxResponse,
+  CosmosTxV1beta1SimulateRequest as SimulateRequest,
   CosmosTxV1beta1SimulateResponse as SimulateResponse,
   CosmosTxV1beta1TxBody as TxBody,
   CosmosTxV1beta1TxRaw as TxRaw,
   CosmwasmWasmV1MsgExecuteContract as MsgExecuteContract,
 } from '@goblinhunt/cosmes/protobufs'
-import type { Scenario, TxEvent } from './scenario.ts'
+import type { Execution, Scenario, TxEvent } from './scenario.ts'
 
 interface RpcRequest {
   id: number
@@ -30,23 +31,14 @@ function answer(scenario: Scenario, { method, params }: RpcRequest) {
   const accepted = transactions.get(scenario)!
 
   if (method === 'broadcast_tx_sync') {
-    const body = TxBody.fromBinary(TxRaw.fromBinary(Buffer.from(params.tx, 'base64')).bodyBytes)
+    const executions = decodeTx(TxRaw.fromBinary(Buffer.from(params.tx, 'base64')).bodyBytes)
+    scenario.attempts.push(...executions)
     const hash = (accepted.size + 1).toString(16).toUpperCase().padStart(64, 'E')
-    const events: TxEvent[] = []
     try {
-      for (const message of body.messages) {
-        const { sender, contract, msg, funds } = MsgExecuteContract.fromBinary(message.value)
-        events.push(...scenario.execute({
-          sender,
-          contract,
-          msg: JSON.parse(Buffer.from(msg).toString()),
-          funds: funds.map(({ denom, amount }) => ({ denom, amount })),
-        }))
-      }
+      accepted.set(hash, scenario.transact(executions))
     } catch (error) {
       return { code: 5, log: String(error), hash }
     }
-    accepted.set(hash, events)
     return { code: 0, log: '', hash }
   }
   if (method !== 'abci_query') return undefined
@@ -59,8 +51,19 @@ function answer(scenario: Scenario, { method, params }: RpcRequest) {
           value: new BaseAccount({ address: scenario.account, accountNumber: 1n, sequence: 1n }).toBinary(),
         },
       }))
-    case '/cosmos.tx.v1beta1.Service/Simulate':
+    case '/cosmos.tx.v1beta1.Service/Simulate': {
+      // A real chain runs the calls during simulation, so a call it would
+      // reject fails here already, before the wallet signs anything.
+      const { txBytes } = SimulateRequest.fromBinary(Buffer.from(params.data, 'hex'))
+      const executions = decodeTx(TxRaw.fromBinary(txBytes).bodyBytes)
+      scenario.attempts.push(...executions)
+      try {
+        scenario.transact(executions, { dryRun: true })
+      } catch (error) {
+        return { response: { code: 5, log: String(error) } }
+      }
       return value(new SimulateResponse({ gasInfo: { gasWanted: 200_000n, gasUsed: 100_000n } }))
+    }
     case '/cosmos.tx.v1beta1.Service/GetTx': {
       const { hash } = GetTxRequest.fromBinary(Buffer.from(params.data, 'hex'))
       const events = accepted.get(hash)
@@ -70,6 +73,18 @@ function answer(scenario: Scenario, { method, params }: RpcRequest) {
     }
   }
   return undefined
+}
+
+function decodeTx(bodyBytes: Uint8Array): Execution[] {
+  return TxBody.fromBinary(bodyBytes).messages.map((message) => {
+    const { sender, contract, msg, funds } = MsgExecuteContract.fromBinary(message.value)
+    return {
+      sender,
+      contract,
+      msg: JSON.parse(Buffer.from(msg).toString()),
+      funds: funds.map(({ denom, amount }) => ({ denom, amount })),
+    }
+  })
 }
 
 function value(message: { toBinary(): Uint8Array }) {

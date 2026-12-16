@@ -1,25 +1,8 @@
-import type { JoinableGame } from '../../src/Common.ts'
 import { connectWallet, expect, test } from '../fixtures/app.ts'
-import { FACTORY, ME, OPPONENT, THIRD, type Scenario } from '../fixtures/scenario.ts'
+import { lcdQuery } from '../fixtures/lcd.ts'
+import { FACTORY, ME, OPPONENT, THIRD } from '../fixtures/scenario.ts'
 
-function offer(scenario: Scenario, fields: Partial<JoinableGame> = {}): JoinableGame {
-  const game: JoinableGame = {
-    id: 'e2e-7',
-    opponent: OPPONENT,
-    opponent_color: null,
-    recipient: null,
-    create_time: scenario.now(),
-    bet: 5_000_000,
-    fee: 500_000,
-    ...fields,
-  }
-  scenario.joinableGames.push(game)
-  return game
-}
-
-function profile(scenario: Scenario, address: string, displayName: string) {
-  scenario.profiles.set(address, { address, name: displayName.toLowerCase(), display_name: displayName, bio: null, image: null })
-}
+const OFFER = 'e2e-7'
 
 test.describe('create', () => {
   test('creating a game broadcasts the chosen stake, color and time control', async ({ page, scenario }) => {
@@ -57,7 +40,7 @@ test.describe('create', () => {
   })
 
   test('the recipient from the URL is filled in and challenged', async ({ page, scenario }) => {
-    profile(scenario, OPPONENT, 'Magnus')
+    scenario.addProfile(OPPONENT, 'Magnus')
     await page.goto(`/create?recipient=${OPPONENT}`)
     await connectWallet(page)
 
@@ -72,18 +55,23 @@ test.describe('create', () => {
   })
 
   test('typing a name shows matching profiles, and clearing it hides them', async ({ page, scenario }) => {
-    profile(scenario, OPPONENT, 'Magnus')
-    profile(scenario, THIRD, 'Hikaru')
+    scenario.addProfile(OPPONENT, 'Magnus')
+    scenario.addProfile(THIRD, 'Hikaru')
     await page.goto('/create')
     await connectWallet(page)
     const input = page.getByPlaceholder('Username or terra1... address')
     const results = page.locator('.recipient-dropdown__item')
+    const prefixes: unknown[] = []
+    page.on('request', (request) => {
+      const query = lcdQuery(new URL(request.url()))
+      if (query?.name === 'search_by_prefix') prefixes.push((query.args as { prefix: string }).prefix)
+    })
 
     await input.fill('m')
-    await page.waitForTimeout(400)
-    await expect(results).toHaveCount(0)
     await input.fill('ma')
     await expect(results).toHaveCount(1)
+    // One character never starts a search.
+    expect(prefixes).toEqual(['ma'])
     await expect(results).toContainText('Magnus')
     await input.fill('')
     await expect(results).toHaveCount(0)
@@ -97,7 +85,7 @@ test.describe('create', () => {
 
 test.describe('join', () => {
   test('joining broadcasts and navigates to the new game', async ({ page, scenario }) => {
-    const game = offer(scenario)
+    const game = scenario.addOffer({ id: OFFER })
     await page.goto(`/join/${game.id}`)
     await connectWallet(page)
     await page.getByRole('button', { name: 'Join Game' }).click()
@@ -117,7 +105,7 @@ test.describe('join', () => {
   test('the creator sees that the challenge is their own and can retract it', async ({ page, scenario }) => {
     scenario.account = OPPONENT
     scenario.balances.set(OPPONENT, 100_000_000)
-    const game = offer(scenario)
+    const game = scenario.addOffer({ id: OFFER })
     await page.goto(`/join/${game.id}`)
     await connectWallet(page)
 
@@ -130,7 +118,7 @@ test.describe('join', () => {
   })
 
   test('a challenge for another player cannot be joined', async ({ page, scenario }) => {
-    const game = offer(scenario, { recipient: THIRD })
+    const game = scenario.addOffer({ id: OFFER, recipient: THIRD })
     await page.goto(`/join/${game.id}`)
     await connectWallet(page)
     await expect(page.getByText('This challenge is for a specific player. You cannot join.')).toBeVisible()
@@ -140,7 +128,7 @@ test.describe('join', () => {
 
   test('the stake above the balance blocks joining', async ({ page, scenario }) => {
     scenario.balances.set(ME, 1_000_000)
-    const game = offer(scenario)
+    const game = scenario.addOffer({ id: OFFER })
     await page.goto(`/join/${game.id}`)
     await connectWallet(page)
     await expect(page.getByText('Insufficient balance (1.00 LUNC)')).toBeVisible()
@@ -151,7 +139,7 @@ test.describe('join', () => {
   // choices are disabled, and the preselected Random stays selected even
   // though its button is disabled. These tests record that behavior.
   test('when the creator chose White, only Black can be picked and no conflict message shows', async ({ page, scenario }) => {
-    const game = offer(scenario, { opponent_color: 'White' })
+    const game = scenario.addOffer({ id: OFFER, opponent_color: 'White' })
     await page.goto(`/join/${game.id}`)
     await connectWallet(page)
 

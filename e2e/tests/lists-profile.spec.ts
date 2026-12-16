@@ -1,27 +1,9 @@
 import type { Page } from '@playwright/test'
-import type { JoinableGame } from '../../src/Common.ts'
 import { connectWallet, expect, test } from '../fixtures/app.ts'
 import { FACTORY, GAME, ME, NAME_SERVICE, OPPONENT, THIRD, type ChainGameRecord, type Scenario } from '../fixtures/scenario.ts'
 
 const HOUR = 3600
 const DAY = 24 * HOUR
-
-function offer(scenario: Scenario, id: string, fields: Partial<JoinableGame> & { mode?: 'daily' | 'live' } = {}) {
-  scenario.joinableGames.push({
-    id,
-    opponent: OPPONENT,
-    opponent_color: null,
-    recipient: null,
-    create_time: scenario.now() - HOUR,
-    bet: 5_000_000,
-    fee: 500_000,
-    ...fields,
-  })
-}
-
-function profile(scenario: Scenario, address: string, displayName: string) {
-  scenario.profiles.set(address, { address, name: displayName.toLowerCase(), display_name: displayName, bio: null, image: null })
-}
 
 function record(scenario: Scenario, fields: Partial<ChainGameRecord>): ChainGameRecord {
   const game: ChainGameRecord = {
@@ -43,8 +25,8 @@ const playGames = (page: Page) => page.locator('.play-game')
 
 test.describe('open games', () => {
   test('the list reloads when the period changes and shows relative times', async ({ page, scenario }) => {
-    offer(scenario, 'e2e-recent', { create_time: scenario.now() - 2 * HOUR })
-    offer(scenario, 'e2e-older', { create_time: scenario.now() - 3 * DAY, bet: 7_000_000 })
+    scenario.addOffer({ id: 'e2e-recent', create_time: scenario.now() - 2 * HOUR })
+    scenario.addOffer({ id: 'e2e-older', create_time: scenario.now() - 3 * DAY, bet: 7_000_000 })
     await page.goto('/play')
 
     await expect(playGames(page)).toHaveCount(1)
@@ -58,8 +40,8 @@ test.describe('open games', () => {
   })
 
   test('the list follows the game mode', async ({ page, scenario }) => {
-    offer(scenario, 'e2e-daily', { bet: 1_000_000 })
-    offer(scenario, 'e2e-live', { bet: 2_000_000, mode: 'live' })
+    scenario.addOffer({ id: 'e2e-daily', bet: 1_000_000 })
+    scenario.addOffer({ id: 'e2e-live', bet: 2_000_000, mode: 'live' })
     await page.goto('/play')
     await expect(playGames(page)).toHaveText([/1\.00/])
 
@@ -68,10 +50,10 @@ test.describe('open games', () => {
   })
 
   test('own offers and challenges for other players are hidden', async ({ page, scenario }) => {
-    offer(scenario, 'e2e-open')
-    offer(scenario, 'e2e-mine', { opponent: ME })
-    offer(scenario, 'e2e-for-third', { recipient: THIRD })
-    offer(scenario, 'e2e-for-me', { recipient: ME, bet: 9_000_000 })
+    scenario.addOffer({ id: 'e2e-open' })
+    scenario.addOffer({ id: 'e2e-mine', opponent: ME })
+    scenario.addOffer({ id: 'e2e-for-third', recipient: THIRD })
+    scenario.addOffer({ id: 'e2e-for-me', recipient: ME, bet: 9_000_000 })
     await page.goto('/play')
     await connectWallet(page)
 
@@ -105,8 +87,8 @@ test.describe('leaderboard', () => {
 
 test.describe('my games', () => {
   test('shows incoming challenges, open challenges, ongoing and finished games', async ({ page, scenario }) => {
-    offer(scenario, 'e2e-incoming', { recipient: ME, bet: 3_000_000 })
-    offer(scenario, 'e2e-open', { opponent: ME, bet: 4_000_000 })
+    scenario.addOffer({ id: 'e2e-incoming', recipient: ME, bet: 3_000_000 })
+    scenario.addOffer({ id: 'e2e-open', opponent: ME, bet: 4_000_000 })
     record(scenario, { game_address: GAME, is_ongoing: true })
     record(scenario, { game_address: 'terra1e2egamefinished0000000000000000000000', is_ongoing: false, winner: ME, creation_time: scenario.now() - 2 * DAY })
     await page.goto('/games')
@@ -126,8 +108,8 @@ test.describe('my games', () => {
   // src/MyGames.tsx lists a directed challenge both as an open challenge and as
   // a sent challenge, so it appears twice. This test records that behavior.
   test('a challenge sent to a player appears twice under open challenges', async ({ page, scenario }) => {
-    offer(scenario, 'e2e-sent', { opponent: ME, recipient: OPPONENT })
-    profile(scenario, OPPONENT, 'Magnus')
+    scenario.addOffer({ id: 'e2e-sent', opponent: ME, recipient: OPPONENT })
+    scenario.addProfile(OPPONENT, 'Magnus')
     await page.goto('/games')
     await connectWallet(page)
 
@@ -139,7 +121,7 @@ test.describe('my games', () => {
 
 test.describe('names', () => {
   test('addresses resolve to display names, and an unknown address stays shortened', async ({ page, scenario }) => {
-    profile(scenario, OPPONENT, 'Magnus')
+    scenario.addProfile(OPPONENT, 'Magnus')
     scenario.leaderboard.push([OPPONENT, 1500], [THIRD, 1400])
     await page.goto('/leaderboard')
     await expect(page.locator('.address-display--named')).toHaveText(['Magnus'])
@@ -170,7 +152,7 @@ test.describe('own profile', () => {
   })
 
   test('each invalid name shows its own error', async ({ page, scenario }) => {
-    profile(scenario, OPPONENT, 'Magnus')
+    scenario.addProfile(OPPONENT, 'Magnus')
     await page.goto('/profile')
     await connectWallet(page)
     const create = page.getByRole('button', { name: 'Create Profile' })
@@ -214,7 +196,7 @@ test.describe('own profile', () => {
     await nameInput(page).fill('Contested')
     await expect(page.getByText('Name is available')).toBeVisible()
     // Someone else takes the name between the check and the save.
-    profile(scenario, OPPONENT, 'Contested')
+    scenario.addProfile(OPPONENT, 'Contested')
     await page.getByRole('button', { name: 'Create Profile' }).click()
 
     await expect(page.locator('.profile-save-error')).toContainText('Name is taken')

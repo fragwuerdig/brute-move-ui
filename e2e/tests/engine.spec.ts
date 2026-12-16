@@ -4,7 +4,8 @@ import { GAME } from '../fixtures/scenario.ts'
 
 // These tests run the real Stockfish worker. Running them one at a time keeps
 // them from competing for the CPU with each other.
-test.describe.configure({ mode: 'serial' })
+// Depth 12 can take long on a busy CI runner, hence the longer timeout.
+test.describe.configure({ mode: 'serial', timeout: 90_000 })
 
 const panel = (page: Page) => page.locator('.engine-panel')
 const lines = (page: Page) => page.locator('.engine-line')

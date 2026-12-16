@@ -103,6 +103,11 @@ export class Scenario {
   chatSent: { to: string; body: string }[] = []
   /** Every contract call the chain accepted, in order. */
   executions: Execution[] = []
+  /**
+   * Every contract call the page tried, accepted or not: a simulation or a
+   * broadcast. A test that expects no transaction checks this list.
+   */
+  attempts: Execution[] = []
   /** Requests that answer with an error until the test removes them. */
   failures = new Set<Failure>()
   /** Seconds that `advanceTime` added on top of the real clock. */
@@ -117,6 +122,26 @@ export class Scenario {
 
   fails(failure: Failure) {
     return this.failures.has(failure)
+  }
+
+  /** Adds an open offer to the daily factory, by default from the opponent and an hour old. */
+  addOffer(fields: Partial<JoinableGame> & { id: string; mode?: 'daily' | 'live' }) {
+    const offer = {
+      opponent: OPPONENT,
+      opponent_color: null,
+      recipient: null,
+      create_time: this.now() - 3600,
+      bet: 5_000_000,
+      fee: 500_000,
+      ...fields,
+    }
+    this.joinableGames.push(offer)
+    return offer
+  }
+
+  /** Adds a name-service profile with a display name and no bio or image. */
+  addProfile(address: string, displayName: string) {
+    this.profiles.set(address, { address, name: displayName.toLowerCase(), display_name: displayName, bio: null, image: null })
   }
 
   /** Adds a running daily game in the position after `moves`. */
@@ -206,8 +231,37 @@ export class Scenario {
   }
 
   /**
-   * Applies a broadcast contract call, records it and returns the events of
-   * its transaction. Throws when the contract would reject the call, and for
+   * Applies the calls of one transaction and returns its events. Like a real
+   * chain, it applies all of them or, when one is rejected, none: the calls
+   * run on a copy first, and the error of the copy is thrown. With `dryRun`
+   * it only checks them, as a simulation does.
+   */
+  transact(executions: Execution[], { dryRun = false } = {}): TxEvent[] {
+    const copy = this.copy()
+    const events = executions.flatMap((execution) => copy.execute(execution))
+    if (dryRun) return events
+    return executions.flatMap((execution) => this.execute(execution))
+  }
+
+  /** A separate scenario with the same chain state. */
+  private copy(): Scenario {
+    const state = structuredClone({
+      account: this.account,
+      games: this.games,
+      joinableGames: this.joinableGames,
+      startedGames: this.startedGames,
+      profiles: this.profiles,
+      balances: this.balances,
+      executions: this.executions,
+      clockOffset: this.clockOffset,
+      nextId: this.nextId,
+    })
+    return Object.assign(new Scenario(), state)
+  }
+
+  /**
+   * Applies one contract call, records it and returns the events of its
+   * transaction. Throws when the contract would reject the call, and for
    * every call this fake does not model, so that a test never mistakes an
    * ignored call for a successful one.
    */
@@ -224,12 +278,13 @@ export class Scenario {
     return events
   }
 
-  private paid(execution: Execution) {
+  /** Takes the attached funds from the sender. Throws unless they are exactly `expected` uluna. */
+  private pay(execution: Execution, expected: number) {
     const amount = execution.funds.filter((c) => c.denom === 'uluna').reduce((sum, c) => sum + Number(c.amount), 0)
+    if (amount !== expected) throw new Error('Funds must equal bet plus fee')
     const balance = this.balances.get(execution.sender) ?? 0
     if (balance < amount) throw new Error('insufficient funds')
     this.balances.set(execution.sender, balance - amount)
-    return amount
   }
 
   private factory: Record<string, Handler> = {
@@ -237,7 +292,7 @@ export class Scenario {
       bet: string; with_color: 'White' | 'Black' | null; recipient: string | null; move_timeout?: number
     }) => {
       const fee = Math.floor(Number(bet) / 10)
-      if (this.paid(execution) !== Number(bet) + fee) throw new Error('Funds must equal bet plus fee')
+      this.pay(execution, Number(bet) + fee)
       const id = `e2e-${this.nextId++}`
       this.joinableGames.push({
         mode: execution.contract === FACTORY.live ? 'live' : 'daily',
@@ -259,7 +314,7 @@ export class Scenario {
       if (offer.opponent === execution.sender) throw new Error('Cannot join your own game')
       if (offer.recipient && offer.recipient !== execution.sender) throw new Error('Challenge is for another player')
       if (with_color && with_color === offer.opponent_color) throw new Error('Color already taken')
-      if (this.paid(execution) !== offer.bet + offer.fee) throw new Error('Funds must equal bet plus fee')
+      this.pay(execution, offer.bet + offer.fee)
 
       // Guess: Random lets the creator's choice decide, else the joiner plays Black.
       const joinerWhite = with_color === 'White' || offer.opponent_color === 'Black'
