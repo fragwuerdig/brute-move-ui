@@ -7,7 +7,9 @@ type Answers = Record<string, (s: Scenario, args: never, contract: string) => un
 const factory: Answers = {
   fee: (_s, { bet }: { bet: string }) => String(Math.floor(Number(bet) / 10)),
   minimum_bet: () => 1,
-  joinable_game: (s, { id }: { id: string }) => s.joinableGames.find((g) => g.id === id) ?? null,
+  // Guess: once accepted, the offer answers with the address of its game.
+  joinable_game: (s, { id }: { id: string }) =>
+    s.joinableGames.find((g) => g.id === id) ?? (s.startedGames.has(id) ? { id, contract: s.startedGames.get(id) } : null),
   joinable_games: (s) => s.joinableGames,
   challenges_for: (s, { recipient }: { recipient: string }) => s.joinableGames.filter((g) => g.recipient === recipient),
   challenges_by: (s, { creator }: { creator: string }) => s.joinableGames.filter((g) => g.recipient && g.opponent === creator),
@@ -34,7 +36,7 @@ const nameService: Answers = {
 
 /** Any other address is a game. An unknown one has no data and answers with an error. */
 const game: Answers = {
-  game_info: (s, _args, contract) => s.games.get(contract)?.info,
+  game_info: (s, _args, contract) => s.gameInfo(contract),
   history: (s, _args, contract) => s.games.get(contract)?.moves,
 }
 
@@ -49,14 +51,22 @@ const contracts = new Map<string | null, Answers>([
   [getNameServiceAddr(chain), nameService],
 ])
 
-/** Fakes the LCD REST API. Returns undefined for a request it does not know. */
-export function answerLcd(scenario: Scenario, url: URL): { status: number; body: unknown } | undefined {
+/** Decodes a smart query URL, for tests that wait for or hold a specific query. */
+export function lcdQuery(url: URL): { contract: string; name: string; args: unknown } | undefined {
   // The base64 query may itself contain slashes.
   const smart = url.pathname.match(/^\/cosmwasm\/wasm\/v1\/contract\/([^/]+)\/smart\/(.+)$/)
+  if (!smart) return undefined
+  const query = JSON.parse(Buffer.from(decodeURIComponent(smart[2]), 'base64').toString()) as Query
+  const [name, args] = Object.entries(query)[0]
+  return { contract: smart[1], name, args }
+}
+
+/** Fakes the LCD REST API. Returns undefined for a request it does not know. */
+export function answerLcd(scenario: Scenario, url: URL): { status: number; body: unknown } | undefined {
+  const smart = lcdQuery(url)
   if (smart) {
-    const [, contract, encoded] = smart
-    const query = JSON.parse(Buffer.from(decodeURIComponent(encoded), 'base64').toString()) as Query
-    const [name, args] = Object.entries(query)[0]
+    const { contract, name, args } = smart
+    if (scenario.fails(`lcd:${name}`)) return { status: 500, body: { code: 13, message: `e2e failure of ${name}` } }
     const answers = contracts.get(contract) ?? game
     if (!(name in answers)) return undefined
     const data = answers[name](scenario, args as never, contract)
