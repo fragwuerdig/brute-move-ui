@@ -49,7 +49,7 @@ The repository has no UI tests. The lint fixes change effect logic in wallet, ga
 
 **Process**
 
-- R9. Each upgrade is a separate pull request that passes CI and can be reverted on its own. Once U10 enforces `react-hooks` 7, a revert of U5 or U6 needs a revert of U10 first.
+- R9. Each upgrade is a separate pull request that passes CI and can be reverted on its own. Once U10 enforces `react-hooks` 7, a revert of U5 or U6 needs a revert of U10 first. Once U7 has landed, U7 must be reverted too, because `react-hooks` 5 does not accept ESLint 10 as a peer.
 - R10. Dependabot stops proposing TypeScript versions that `typescript-eslint` does not support.
 
 ---
@@ -208,11 +208,18 @@ e2e/
 
 **Dependencies:** U1
 
-**Files:** `e2e/tests/wallet.spec.ts`, `e2e/tests/create-join.spec.ts`, `e2e/tests/game.spec.ts`, `e2e/tests/chat.spec.ts`, `e2e/tests/engine.spec.ts`, `e2e/tests/lists-profile.spec.ts` (new)
+**Files:**
+- `e2e/tests/wallet.spec.ts`, `e2e/tests/create-join.spec.ts`, `e2e/tests/game.spec.ts`, `e2e/tests/chat.spec.ts`, `e2e/tests/engine.spec.ts`, `e2e/tests/lists-profile.spec.ts` (new)
+- `e2e/fixtures/scenario.ts`, `e2e/fixtures/rpc.ts`, `e2e/fixtures/lcd.ts`, `e2e/fixtures/chat.ts`, `e2e/fixtures/keplr.ts`, `e2e/fixtures/app.ts`
 
 **Execution note:** Characterization first. Change no application code in this unit. If a test exposes an existing bug, record the current behavior and report the bug separately.
 
 **Approach:**
+- Extend the fake chain first. U1's `Scenario.execute` accepts only plain moves and rejects finished games. U2 models create, join, resign, the draw accept and claim, timeout settlement, reward claim and the name-service save. Each handler cites the contract source in `../brute-move-contracts` that it imitates. A helper seeds finished games (winner, result, final position) without playing them out.
+- The fake transaction lookup returns the events the broadcast produced. Create needs a `wasm` event with `game_id`, and Join needs an `instantiate` event with `_contract_address`. `Scenario.execute` records them per transaction.
+- Error-path tests request failures through explicit switches on the scenario, which the fakes check. They never rely on an unhandled request, because the network guard fails those. The worker-load failure uses a test-local route that answers the worker script with 404.
+- A fixture can hold back the reply to a matching request until the test releases it. U5 and U6 need this for their race scenarios.
+- The scenario keeps its own `now`, which the test sets together with the page clock. Game timestamps use it, and `game_info` subtracts the elapsed time from the side to move, as the contract does.
 - Use Playwright's clock control for countdowns and the 5-second polls instead of waiting in real time. Let the clock run during broadcasts, because `cosmes` and the board rely on timers.
 - Engine tests run the real Stockfish worker. They assert on the first evaluation, except the move-quality test, which needs depth 12.
 - Read square highlights from the child of the `data-square` element. Both board versions style that child.
@@ -317,7 +324,7 @@ e2e/
 
 ### U5. Fix hooks errors in core logic
 
-**Goal:** Fix the errors in wallet, chain, engine, chat, name and board code without changing behavior.
+**Goal:** Fix the errors in wallet, chain, engine, chat, name and board code without changing behavior, except for the one intended exception below.
 
 **Requirements:** R6, R7, R9
 
